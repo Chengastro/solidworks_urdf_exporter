@@ -1,0 +1,18 @@
+SW2URDF 惯量修复版
+
+这是基于 ros/solidworks_urdf_exporter 的社区修改版，适用于 Windows x64 和 SOLIDWORKS 2024。安装程序未签名。请从可信来源获取，并核对发布者提供的 SHA-256。
+
+安装前请保存工作、退出 SOLIDWORKS，并保留自己原来使用的安装包。运行 SW2URDF-2024-x64-Share.exe，按提示授权管理员权限。
+
+已有标准版时，安装程序沿用本机旧版目录，核对插件注册信息后提示是否覆盖。首次安装时，默认使用本机 SOLIDWORKS 2024 目录下的 URDFExporter，可另选目录。安装程序从本机 SOLIDWORKS 目录读取 solidworkstools.dll。
+
+若提示注册冲突，请先通过 Windows 已安装的应用卸载旧版，再运行安装程序。手动注册的版本应按其原有方式注销。不要直接删除 DLL。
+
+启动 SOLIDWORKS，在工具菜单的加载项中启用 SW2URDF。重新导出时请启用质量和惯量计算，避免沿用旧 CSV 中的惯量。已生成的 URDF 不会自动更新。
+
+本版修复多组件合并惯量、质心坐标转换和惯量积符号问题。已用 SOLIDWORKS 2024 机械臂样例核对计算，未在其他电脑或其他版本上验证安装。
+
+如需回退，退出 SOLIDWORKS，卸载本版，再使用自己保存的旧版安装包重新安装。卸载不会自动恢复旧版。
+
+原项目 https://github.com/ros/solidworks_urdf_exporter
+相关问题 https://github.com/ros/solidworks_urdf_exporter/issues/117

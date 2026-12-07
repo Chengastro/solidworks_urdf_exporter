@@ -1,0 +1,4 @@
+CsvHelper 7.1.1, Copyright 2009-2017 Josh Close and Contributors, Apache License 2.0 option.
+Apache log4net 2.0.8, Apache License 2.0. See log4net.txt.
+Math.NET Numerics 4.7.0, MIT. See MathNet.txt.
+SOLIDWORKS and its local runtime files are provided by the recipient's installation.

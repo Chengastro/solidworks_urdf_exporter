@@ -1,0 +1,5 @@
+Community build for SOLIDWORKS 2024 x64. Close SOLIDWORKS first.
+
+Setup uses this computer's existing exporter folder for upgrades. For a new installation you can choose a folder. A standard installation can be replaced after confirmation. If registration is ambiguous, uninstall the previous exporter first.
+
+Keep your previous installer if you need to switch back. Uninstalling this build removes the exporter. It does not restore an older version.

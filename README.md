@@ -2,7 +2,16 @@
 
 Authored and maintained by [Stephen Brawner](brawner@gmail.com). Past supporters include [PickNik Consulting](https://picknik.ai), Verb Surgical, Open Robotics, and Willow Garage. 
 
-## Latest Release
+## SOLIDWORKS 2024 community build
+
+This fork fixes missing parallel-axis contributions when several components form one URDF link.
+The exported tensor uses kg·m² about the combined center of mass, with axes parallel to the link.
+Recompute mass properties when exporting existing models so previously saved values do not carry over.
+
+See the [build and upgrade guide](INSTALL/Share/README.md) or the [中文使用说明](INSTALL/Share/share/使用说明.txt).
+The upstream releases below predate this fix.
+
+## Upstream releases
 
 **SolidWorks 2021**
 
