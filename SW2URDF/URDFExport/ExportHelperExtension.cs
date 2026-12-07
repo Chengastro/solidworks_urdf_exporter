@@ -73,7 +73,7 @@ namespace SW2URDF.URDFExport
 
         // This creates a Link from a Part ModelDoc. It basically just extracts the material
         // properties and saves them to the appropriate fields.
-        private static Link CreateLinkFromPartModel(ModelDoc2 swModel)
+        private Link CreateLinkFromPartModel(ModelDoc2 swModel)
         {
             Link Link = new Link(null);
             Link.Name = swModel.GetTitle();
@@ -81,17 +81,14 @@ namespace SW2URDF.URDFExport
             Link.isFixedFrame = false;
 
             //Get link properties from SolidWorks part
-            IMassProperty swMass = swModel.Extension.CreateMassProperty();
-            Link.Inertial.Mass.Value = swMass.Mass;
-
-            // returned as double with values [Lxx, Lxy, Lxz, Lyx, Lyy, Lyz, Lzx, Lzy, Lzz]
-            double[] moment = swMass.GetMomentOfInertia(
-                (int)swMassPropertyMoment_e.swMassPropertyMomentAboutCenterOfMass);
-            Link.Inertial.Inertia.SetMomentMatrix(moment);
-
-            double[] centerOfMass = swMass.CenterOfMass;
-            Link.Inertial.Origin.SetXYZ(centerOfMass);
-            Link.Inertial.Origin.SetRPY(new double[3] { 0, 0, 0 });
+            if (SupportsComponentMassProperties())
+            {
+                ReadMassProperties(swModel, null, Link.Inertial);
+            }
+            else
+            {
+                ReadLegacyProperties(swModel, null, Link.Inertial);
+            }
 
             // Will this ever not be zeros?
             Link.Visual.Origin.SetXYZ(new double[3] { 0, 0, 0 });
@@ -110,14 +107,27 @@ namespace SW2URDF.URDFExport
             return Link;
         }
 
-        //This is only used by the Part Exporter, but it localizes the link to the Origin_global
-        // coordinate system
-        private static void LocalizeLink(Link Link, Matrix<double> GlobalTransform)
+        private static void LocalizeLink(Link link, Matrix<double> transform)
+        {
+            LocalizeInertial(link.Inertial, transform);
+            LocalizeMeshOrigins(link, transform);
+        }
+
+        internal static void LocalizeInertial(Inertial inertial, Matrix<double> linkToModel)
+        {
+            // URDF uses the combined COM as origin, with axes parallel to the link (rpy = 0).
+            var modelToLink = linkToModel.Inverse();
+            var center = modelToLink * MathOps.GetTranslation(inertial.Origin.GetXYZ());
+            var rotation = modelToLink.SubMatrix(0, 3, 0, 3);
+            var tensor = new DenseMatrix(3, 3, inertial.Inertia.GetMoment());
+            inertial.Inertia.SetTensor((rotation * tensor * rotation.Transpose()).ToRowMajorArray());
+            inertial.Origin.SetXYZ(MathOps.GetXYZ(center));
+            inertial.Origin.SetRPY(new double[3]);
+        }
+
+        private static void LocalizeMeshOrigins(Link Link, Matrix<double> GlobalTransform)
         {
             Matrix<double> GlobalTransformInverse = GlobalTransform.Inverse();
-            Matrix<double> linkCoMTransform = MathOps.GetTranslation(Link.Inertial.Origin.GetXYZ());
-            Matrix<double> localLinkCoMTransform = GlobalTransformInverse * linkCoMTransform;
-
             Matrix<double> linkVisualTransform =
                 MathOps.GetTransformation(Link.Visual.Origin.GetXYZ(), Link.Visual.Origin.GetRPY());
             Matrix<double> localVisualTransform = GlobalTransformInverse * linkVisualTransform;
@@ -126,26 +136,6 @@ namespace SW2URDF.URDFExport
                 MathOps.GetTransformation(Link.Collision.Origin.GetXYZ(), Link.Collision.Origin.GetRPY());
             Matrix<double> localCollisionTransform =
                 GlobalTransformInverse * linkCollisionTransform;
-
-            // The linear array in Link.Inertial.Inertia.Moment is in row major order, but this
-            // matrix constructor uses column major order. It's a rotation matrix, so this
-            // shouldn't matter. If it does, just transpose linkGlobalMomentInertia. These three
-            // matrices are 3x3 as opposed to the 4x4 transformation matrices above.
-            // You're welcome for the confusion.
-            Matrix<double> linkGlobalMomentInertia =
-                new DenseMatrix(3, 3, Link.Inertial.Inertia.GetMoment());
-            Matrix<double> GlobalRotMat =
-                GlobalTransform.SubMatrix(0, 3, 0, 3);
-            Matrix<double> linkLocalMomentInertia =
-                GlobalRotMat * linkGlobalMomentInertia * GlobalRotMat.Transpose();
-
-            Link.Inertial.Origin.SetXYZ(MathOps.GetXYZ(localLinkCoMTransform));
-            Link.Inertial.Origin.SetRPY(new double[] { 0, 0, 0 });
-
-            // Wait are you saying that even though the matrix was trasposed from column major
-            // order, you are writing it in row-major order here. Yes, yes I am.
-            double[] moment = linkLocalMomentInertia.ToRowMajorArray();
-            Link.Inertial.Inertia.SetMomentMatrix(moment);
 
             Link.Collision.Origin.SetXYZ(MathOps.GetXYZ(localCollisionTransform));
             Link.Collision.Origin.SetRPY(MathOps.GetRPY(localCollisionTransform));
@@ -183,19 +173,12 @@ namespace SW2URDF.URDFExport
 
         private Link CreateBaseLinkFromComponents(LinkNode node)
         {
-            // Build the link from the partdoc
-            Link link = CreateLinkFromComponents(null, node);
             if (node.Link.Joint.CoordinateSystemName == "Automatically Generate")
             {
                 CreateBaseRefOrigin(true);
                 node.Link.Joint.CoordinateSystemName = "Origin_global";
-                link.Joint.CoordinateSystemName = node.Link.Joint.CoordinateSystemName;
             }
-            else
-            {
-                link.Joint.CoordinateSystemName = node.Link.Joint.CoordinateSystemName;
-            }
-            return link;
+            return CreateLinkFromComponents(null, node);
         }
 
         //Method which builds an entire link and iterates through.
@@ -238,77 +221,122 @@ namespace SW2URDF.URDFExport
             return link;
         }
 
-        /// <summary>
-        /// Gets the Moment of Inertia of specific component bodies with respect to the coordinate system.
-        /// This reuses some code with other methods because creating the mass property has to happen every time
-        /// </summary>
-        /// <param name="bodies">Component Bodies with which to get the MOI</param>
-        /// <param name="coordinateSystemTransform">The coordinate system to take the MOI with respect to</param>
-        /// <returns>Moment of Inertia array</returns>
-        private double[] GetComponentsMomentOfInertia(List<Body2> bodies, MathTransform coordinateSystemTransform)
+        private bool SupportsComponentMassProperties()
         {
-            MassProperty swMass = ActiveSWModel.Extension.CreateMassProperty();
-            swMass.SetCoordinateSystem(coordinateSystemTransform);
-            bool bRet = swMass.AddBodies(bodies.ToArray());
-            if (!bRet)
-            {
-                throw new Exception("Failed to add bodies to swMass");
-            }
-
-            return (double[])swMass.GetMomentOfInertia(
-            (int)swMomentsOfInertiaReferenceFrame_e.swMomentsOfInertiaReferenceFrame_CenterOfMass);
+            return int.Parse(iSwApp.RevisionNumber().Split('.')[0],
+                System.Globalization.CultureInfo.InvariantCulture) >= 28; // SolidWorks 2020
         }
 
-        /// <summary>
-        /// Gets the components mass. This reuses some code with other methods because creating the
-        /// mass property has to happen every time
-        /// </summary>
-        /// <param name="bodies">Component Bodies with which to get the mass</param>
-        /// <returns>Mass value of component bodies</returns>
-        private double GetCompomentsMass(List<Body2> bodies)
+        private static void ReadMassProperties(ModelDoc2 model, Component2[] components, Inertial result)
         {
-            MassProperty swMass = ActiveSWModel.Extension.CreateMassProperty();
-            bool bRet = swMass.AddBodies(bodies.ToArray());
-            if (!bRet)
+            IMassProperty2 properties = model.Extension.CreateMassProperty2();
+            if (properties == null)
             {
-                throw new Exception("Failed to add bodies to swMass");
+                throw new InvalidOperationException("SolidWorks could not create component mass properties.");
             }
-            return swMass.Mass;
+            properties.UseSystemUnits = true;
+            if (components != null)
+            {
+                properties.IncludeHiddenBodiesOrComponents = true;
+                properties.SelectedItems = components;
+            }
+            if (!properties.Recalculate())
+            {
+                throw new InvalidOperationException("SolidWorks could not calculate mass properties.");
+            }
+
+            // SelectedItems already includes the parallel-axis contribution in the model frame.
+            result.Inertia.SetMomentMatrix((double[])properties.GetMomentOfInertia(
+                (int)swMassPropertyMoment_e.swMassPropertyMomentAboutCenterOfMass));
+            result.Mass.Value = properties.Mass;
+            result.Origin.SetXYZ((double[])properties.CenterOfMass);
+            result.Origin.SetRPY(new double[3]);
         }
 
-        /// <summary>
-        /// Gets the Center of Mass with respect to the coordinate system. This reuses some code
-        /// with other similar methods because creating the mass property has to happen every time.
-        /// </summary>
-        /// <param name="bodies">Component bodies with which to get the mass</param>
-        /// <param name="coordinateSystemTransform">Coordinate system take get the centor of mess with respect to</param>
-        /// <returns>3D double array of center of mass</returns>
-        private double[] GetCompomentsCenterOfMass(List<Body2> bodies, MathTransform coordinateSystemTransform)
+        internal void ComputeInertialProperties(Link link)
         {
-            MassProperty swMass = ActiveSWModel.Extension.CreateMassProperty();
-            swMass.SetCoordinateSystem(coordinateSystemTransform);
-            bool bRet = swMass.AddBodies(bodies.ToArray());
-            if (!bRet)
+            if (link.SWComponents.Count == 0)
             {
-                throw new Exception("Failed to add bodies to swMass");
+                link.Inertial.Mass.Value = 0;
+                link.Inertial.Origin.SetXYZ(new double[3]);
+                link.Inertial.Origin.SetRPY(new double[3]);
+                link.Inertial.Inertia.SetTensor(new double[9]);
+                return;
             }
-            return swMass.CenterOfMass;
+
+            var frame = GetCoordinateSystemTransform(link.Joint.CoordinateSystemName);
+            if (frame == null)
+            {
+                throw new InvalidOperationException("Missing coordinate system for link " + link.Name);
+            }
+            if (SupportsComponentMassProperties())
+            {
+                ReadMassProperties(ActiveSWModel, link.SWComponents.ToArray(), link.Inertial);
+            }
+            else
+            {
+                logger.Warn("Legacy body properties cannot reflect component overrides for " + link.Name);
+                var bodies = GetBodies(link.SWComponents).Distinct();
+                CombineBodies(bodies.Select(ReadBody).ToList(), link.Inertial);
+            }
+            LocalizeInertial(link.Inertial, MathOps.GetTransformation(frame));
         }
 
-        private void ComputeInertialProperties(Link link)
+        private Inertial ReadBody(Body2 body)
         {
-            // Get the SolidWorks MathTransform that corresponds to the child coordinate system
-            MathTransform jointTransform = GetCoordinateSystemTransform(link.Joint.CoordinateSystemName);
-            List<Body2> bodies = GetBodies(link.SWComponents);
+            var result = new Inertial();
+            ReadLegacyProperties(ActiveSWModel, body, result);
+            return result;
+        }
 
-            double[] moment = GetComponentsMomentOfInertia(bodies, jointTransform);
-            link.Inertial.Inertia.SetMomentMatrix(moment);
+        private static IMassProperty LegacyProperties(ModelDoc2 model, Body2 body)
+        {
+            IMassProperty properties = model.Extension.CreateMassProperty();
+            properties.UseSystemUnits = true;
+            if (body != null && !properties.AddBodies(new[] { body }))
+            {
+                throw new InvalidOperationException("Failed to read body " + body.Name);
+            }
+            return properties;
+        }
 
-            link.Inertial.Mass.Value = GetCompomentsMass(bodies);
+        private static void ReadLegacyProperties(ModelDoc2 model, Body2 body, Inertial result)
+        {
+            // Reading inertia on the legacy COM object can invalidate its center of mass (#16).
+            result.Inertia.SetMomentMatrix(LegacyProperties(model, body).GetMomentOfInertia(
+                (int)swMassPropertyMoment_e.swMassPropertyMomentAboutCenterOfMass));
+            var properties = LegacyProperties(model, body);
+            result.Mass.Value = properties.Mass;
+            result.Origin.SetXYZ(properties.CenterOfMass);
+            result.Origin.SetRPY(new double[3]);
+        }
 
-            double[] centerOfMass = GetCompomentsCenterOfMass(bodies, jointTransform);
-            link.Inertial.Origin.SetXYZ(centerOfMass);
-            link.Inertial.Origin.SetRPY(new double[3] { 0, 0, 0 });
+        internal static void CombineBodies(List<Inertial> bodies, Inertial result)
+        {
+            double mass = bodies.Sum(b => b.Mass.Value);
+            if (!(mass > 0))
+            {
+                throw new InvalidOperationException("No positive mass found in selected bodies.");
+            }
+            Vector<double> center = DenseVector.Create(3, 0);
+            foreach (var body in bodies)
+            {
+                center += body.Mass.Value * DenseVector.OfArray(body.Origin.GetXYZ());
+            }
+            center /= mass;
+
+            // Shift each body tensor from its own COM to the combined COM exactly once.
+            Matrix<double> tensor = DenseMatrix.Create(3, 3, 0);
+            foreach (var body in bodies)
+            {
+                var d = DenseVector.OfArray(body.Origin.GetXYZ()) - center;
+                tensor += new DenseMatrix(3, 3, body.Inertia.GetMoment()) + body.Mass.Value *
+                    (d.DotProduct(d) * DenseMatrix.CreateIdentity(3) - d.OuterProduct(d));
+            }
+            result.Mass.Value = mass;
+            result.Origin.SetXYZ(center.ToArray());
+            result.Origin.SetRPY(new double[3]);
+            result.Inertia.SetTensor(tensor.ToRowMajorArray());
         }
 
         private static void ComputeVisualCollisionProperties(Link link)

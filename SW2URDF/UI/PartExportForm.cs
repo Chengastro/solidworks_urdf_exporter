@@ -162,9 +162,9 @@ namespace SW2URDF.UI
                                                                textBox_inertial_origin_roll,
                                                                textBox_inertial_origin_pitch,
                                                                textBox_inertial_origin_yaw,
-                                                               "G5");
+                                                               "R");
 
-            Exporter.URDFRobot.BaseLink.Inertial.Mass.FillBoxes(textBox_mass, "G5");
+            Exporter.URDFRobot.BaseLink.Inertial.Mass.FillBoxes(textBox_mass, "R");
 
             Exporter.URDFRobot.BaseLink.Inertial.Inertia.FillBoxes(textBox_ixx,
                                                                 textBox_ixy,
@@ -172,7 +172,7 @@ namespace SW2URDF.UI
                                                                 textBox_iyy,
                                                                 textBox_iyz,
                                                                 textBox_izz,
-                                                                "G5");
+                                                                "R");
         }
 
         #endregion Form event handlers

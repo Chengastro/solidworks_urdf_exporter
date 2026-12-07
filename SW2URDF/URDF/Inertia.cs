@@ -78,14 +78,23 @@ namespace SW2URDF.URDF
             Attributes.Add(IzzAttribute);
         }
 
+        // SolidWorks reports positive products of inertia. Convert only at the API boundary.
         public void SetMomentMatrix(double[] array)
         {
-            Ixx = array[0];
-            Ixy = -array[1];
-            Ixz = -array[2];
-            Iyy = array[4];
-            Iyz = -array[5];
-            Izz = array[8];
+            SetTensor(array);
+            Ixy = -Ixy;
+            Ixz = -Ixz;
+            Iyz = -Iyz;
+        }
+
+        internal void SetTensor(double[] tensor)
+        {
+            Ixx = tensor[0];
+            Ixy = tensor[1];
+            Ixz = tensor[2];
+            Iyy = tensor[4];
+            Iyz = tensor[5];
+            Izz = tensor[8];
         }
 
         public void FillBoxes(TextBox boxIxx, TextBox boxIxy, TextBox boxIxz,

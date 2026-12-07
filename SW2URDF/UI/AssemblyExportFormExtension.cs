@@ -56,9 +56,9 @@ namespace SW2URDF.UI
                                                textBoxInertialOriginRoll,
                                                textBoxInertialOriginPitch,
                                                textBoxInertialOriginYaw,
-                                               "G5");
+                                               "R");
 
-                Link.Inertial.Mass.FillBoxes(textBoxMass, "G5");
+                Link.Inertial.Mass.FillBoxes(textBoxMass, "R");
 
                 Link.Inertial.Inertia.FillBoxes(textBoxIxx,
                                                 textBoxIxy,
@@ -66,7 +66,7 @@ namespace SW2URDF.UI
                                                 textBoxIyy,
                                                 textBoxIyz,
                                                 textBoxIzz,
-                                                "G5");
+                                                "R");
 
                 Link.Visual.Material.FillBoxes(comboBoxMaterials);
                 textBoxTexture.Text = Link.Visual.Material.Texture.wFilename;
